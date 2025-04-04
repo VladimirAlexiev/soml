@@ -9,9 +9,12 @@ Acknowledgement: this work was done by Nataliya Keberle (@nataschake) as part of
 that has received funding from the European Union's Horizon Europe research and innovation programme under grant agreement no. 101056973.
 
 Features
-- TODO
+- SOML `range` converts to `owl:allValuesFrom` restriction
+- SOML `min>=1` converts to `owl:minCardinality`/`owl:someValuesFrom` pair of restrictions
+- SOML `max<inf` converts to `owl:maxCardinality` restriction
+- SOML `inverseAlias` converts to `owl:inverseOf` restriction
 
 Usage:
 ```
-python soml2owl.py bsdd-soml.yaml > bsdd-ontology.ttl
+python soml2owl.py -i bsdd-soml.yaml -o bsdd-ontology.ttl -b "http://bsdd.buildingsmart.org/def#"
 ```
