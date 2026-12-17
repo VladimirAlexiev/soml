@@ -17,14 +17,40 @@
 
 # Intro
 This is an analysis of CIM class disjointness and potential "conflicts" of props that have the same local part.
-- Note: it is based on 2020 versions of CIM/CGMES ontologies
 
-Once completed, the intent is to add to `owl2soml` an option `-shorten` to shorten the GraphQL prop names to just the local part:
-- `1` When the prop name matches its domain
-- `2` When the prop has no domain, or its name matches the domain
-- `3` Always
+We want to add to `owl2soml` an option `-shorten` to shorten GraphQL prop names to just the last part (only `prop` out of `Class.prop`).
+We consider 3 cases
+1. When the prop name matches its domain
+2. When the prop has no domain, or its name matches the domain
+3. Always
 
 If "conflicts" occur on parent-child classes, then implement [PLATFORM-3035](https://ontotext.atlassian.net/browse/PLATFORM-3035) override rdfProp in subclasses
+
+I used the following query to look for props that fall in case 3 but not case 1:
+```sparql
+PREFIX adms: <http://www.w3.org/ns/adms#>
+PREFIX cim: <https://cim.ucaiug.io/ns#>
+PREFIX dcat: <http://www.w3.org/ns/dcat#>
+PREFIX dct: <http://purl.org/dc/terms/>
+PREFIX onto: <http://www.ontotext.com/>
+PREFIX owl: <http://www.w3.org/2002/07/owl#>
+PREFIX prov: <http://www.w3.org/ns/prov#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+
+select ?domain ?x 
+from onto:explicit {
+  values ?prop {owl:DatatypeProperty owl:ObjectProperty}
+  ?x a ?prop
+  optional {?x rdfs:domain ?domain}
+  filter(!bound(?domain) || !strstarts(str(?x),str(?domain)))
+  filter(!strstarts(str(?x),str(dct:)))
+  filter(!strstarts(str(?x),str(dcat:)))
+  filter(!strstarts(str(?x),str(adms:)))
+  filter(!strstarts(str(?x),str(prov:)))
+} 
+```
+Case 2 doesn't happen in CIM. 
+Note: the CIM Rules (`cimr:`) derived props have no domain, but they have no `Class` prefix either, eg `cimr:hasPartTransitive`
 
 ## Motivation
 
@@ -35,23 +61,28 @@ The overly-long CIM prop names (which are prefixed by the domain class name) hav
 - We like the practice that a prop name replicates the range
 - But replicating the domain is verbose, so we'd like to shorten prop names by removing the domain local name from the prop name (see column "SOML name", where `cim:` is the default `voc_prefix`)
 
-| domain                 | prop name                         | SOML name           | range                            |
-|------------------------|-----------------------------------|---------------------|----------------------------------|
-| cim:ApparentPower      | cim:ApparentPower.value           | value               | cim:Float                        |
-| cim:CurrentLimit       | entsoe2:CurrentLimit.normalValue  | entsoe2:normalValue | cim:CurrentFlow                  |
-| cim:Equipment          | cim:Equipment.EquipmentContainer  | EquipmentContainer  | cim:EquipmentContainer           |
-| cim:EquipmentContainer | cim:EquipmentContainer.Equipments | Equipments          | cim:Equipment.EquipmentContainer |
+| domain                   | prop name                              | SOML name           | range                  | case |
+|--------------------------|----------------------------------------|---------------------|------------------------|------|
+| cim:IdentifiedObect      | cim:IdentifiedObect.name               | name                | xsd:string             |    1 |
+| cim:IdentifiedObect      | eu:IdentifiedObject.shortName          | shortName           | xsd:string             |    3 |
+| cim:IdentifiedObect      | eu:IdentifiedObject.energyIdentCodeEic | energyIdentCodeEic  | xsd:string             |    3 |
+| cim:ApparentPower        | cim:ApparentPower.value                | value               | xsd:float              |    1 |
+| cim:CurrentLimit         | entsoe2:CurrentLimit.normalValue       | entsoe2:normalValue | cim:CurrentFlow        |    3 |
+| cim:Equipment            | cim:Equipment.EquipmentContainer       | EquipmentContainer  | cim:EquipmentContainer |    1 |
+| cim:EquipmentContainer   | cim:EquipmentContainer.Equipments      | Equipments          | cim:Equipment          |    1 |
+| cim:Contingency          | nc:Contingency.normalMustStudy         | normalMustStudy     | xsd:boolean            |    3 |
+| cim:OperationalLimitType | eu:OperationalLimitType.kind           | kind                | eu:LimitKind           |    3 |
 
 This would allow natural and shorter GraphQL querying, eg:
 
 ```graphql
-query {equipmentContainer(ID:"...") {
-  name
-  equipments { # shorter and nicer than: equipmentContainer_equipments
-    id
+query {
+  equipmentContainer(ID:"...") {
     name
-  }
-}}
+    equipments { # shorter and nicer than: equipmentContainer_equipments
+      id
+      name
+}}}
 ```
 
 But we must first analyze props that need shortening, and whether there is any potential conflict.
@@ -250,6 +281,7 @@ cim:SynchronousMachine.minU
 | md:Model.version                           | md:FullModel             | version              |
 
 ## CIM Local Prop Name Conflicts
+(NOTE: this section is obsolete, now we shorten always)
 
 The following query finds all prop local names that are prefixed by several different domains:
 ```sparql

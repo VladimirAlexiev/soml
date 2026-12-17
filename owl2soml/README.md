@@ -321,7 +321,7 @@ The tool processes the following:
 - domains (`rdfs:domain, schema:domainIncludes`). Multiple domains are allowed (which must be classes).
 - ranges (`rdfs:range, schema:rangeIncludes`). Only the first encountered range is used. Class or datatype ranges are allowed.
 
-The tool also handles `owl:unionOf` constructs, eg (`a owl:Class` is not necessary):
+The tool also handles `owl:unionOf` constructs (and `a owl:Class` is not necessary), eg:
 
 ```ttl
 :propP   rdfs:domain         [a owl:Class; owl:unionOf (:classX :classY :classZ)].
@@ -336,6 +336,11 @@ objects:
   classX: {props: {propP: {}}}
   classY: {props: {propP: {}}}
   classZ: {props: {propP: {}}}
+```
+
+It ignores deficient empty domains like this (which can happen if some transformation has nuked the `owl:unionOf`):
+```ttl
+:propP rdfs:domain []
 ```
 
 #### Real Inverses
@@ -807,7 +812,10 @@ We are also working on a Dockerfile.
 Some problems in the dependencies:
 - schema.org is the largest ontology tested so far.
   `schema.ttl` is 508k ttl, 9k triples, results in 428k yaml, 
-  and takes 4 minutes to process: posted [attean#154](https://github.com/kasei/attean/issues/154)
+  and took 4 minutes to process: posted [attean#154](https://github.com/kasei/attean/issues/154).
+  Since Dec 2026 the tool uses the faster `Memory2` store and takes about 10 seconds
+  (see [#10](https://github.com/VladimirAlexiev/soml/issues/10)).
+  You can pick another Attean store with env var `OWL2SOML_STORE`, e.g. `Memory` (old, slow) or `DBI` (temporary SQLite store, needs `AtteanX::Store::DBI`).
 - `schema.rdf` causes error `Read more bytes than requested` in `XML::LibXML`
   (other RDF ontologies don't cause this error): 
   posted [rt.cpan.org#131982](https://rt.cpan.org/Ticket/Display.html?id=131982), see [eg/LibXML-schema.rdf.err](eg/LibXML-schema.rdf.err).
@@ -843,6 +851,11 @@ cpanm --force MooX::Log::Any
 ```
 
 ## Change Log
+
+17-Dec-2026:
+- make owl2soml faster ([#10](https://github.com/VladimirAlexiev/soml/issues/10)): use Attean store `Memory2` instead of `Memory`.
+  Same output, about 5x faster: `schema.ttl` 52s -> 10s, `gvp.ttl` 10.6s -> 4.6s.
+- env var `OWL2SOML_STORE` selects another Attean store (`Memory`, `Memory2`, `DBI`)
 
 18-Feb-2025:
 - Tested it on another big ontology, see [DBpedia Ontology](https://github.com/VladimirAlexiev/soml/tree/master/owl2soml/eg#dbpedia-ontology)
