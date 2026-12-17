@@ -511,10 +511,11 @@ map {$NO_DATATYPES{$_} = 1} @NO_DATATYPES;
 
 our @LANG_SPECS = qw(fetch validate implicit);
 
-sub my_exit() {
+sub my_exit(;$) {
   # quash warnings "(in cleanup) at URI/Namespace.pm line 104 during global destruction"
+  my $code = shift // 0;
   $map = $MAP = undef;
-  exit
+  exit $code
 }
 
 sub my_warn($) {
@@ -525,7 +526,7 @@ sub my_warn($) {
 
 sub my_die($) {
   my_warn(shift);
-  my_exit()
+  my_exit(1) # non-zero exit code, so make stops
 }
 
 sub usage () {
@@ -564,6 +565,9 @@ Parses:
 - props (rdf:Property, owl:AnnotationProperty, owl:DatatypeProperty, owl:ObjectProperty);
   - EXCLUDES props whose domain is a CIM datatype
 - prop cardinality (owl:FunctionalProperty, cims:multiplicity; but NOT owl:InverseFunctionalProperty)
+- class prop cardinality from owl:Restriction in rdfs:subClassOf, owl:equivalentClass, owl:intersectionOf:
+  owl:cardinality, owl:minCardinality, owl:maxCardinality, their qualified variants, owl:someValuesFrom.
+  The largest min and the smallest max win; min>max is an error
 - datatypes ($datatypes);
   - EXCLUDES $no_datatypes
   - Default is stringOrLangString, langString, or string depending on option -string
@@ -889,19 +893,142 @@ sub langSpec() {
   $soml{config}{lang} = $lang;
 }
 
+##### cardinalities (https://github.com/VladimirAlexiev/soml/issues/1)
+# A cardinality is a hash {min => int, max => int or "inf"}; a missing key means "not set".
+# Several factors can set min and max: then take the largest min and the smallest max.
+
+sub card_less($$) {
+  # is max $x smaller than max $y ("inf" is the largest)
+  my ($x,$y) = @_;
+  $x ne "inf" && ($y eq "inf" || $x < $y)
+}
+
+sub card_merge($$$) {
+  # merge $min and $max (either may be undef) into cardinality $card
+  my ($card,$min,$max) = @_;
+  $card->{min} = $min if defined $min && (!defined $card->{min} || $min > $card->{min});
+  $card->{max} = $max if defined $max && (!defined $card->{max} || card_less($max, $card->{max}));
+  $card
+}
+
+sub card_check($$) {
+  # die if min>max
+  my ($card,$what) = @_;
+  defined $card->{min} && defined $card->{max} && card_less($card->{max}, $card->{min})
+    and my_die("Cardinality of $what has min $card->{min} > max $card->{max}\n");
+}
+
 sub multiplicity($$) {
+  # prop cardinality: cims:multiplicity and owl:FunctionalProperty
   my ($prop,$name) = @_;
-  if (my $multiplicity = one_value ($model->objects ($prop, IRI("cims:multiplicity")))) {
+  my %card;
+  my $multiplicity = one_value ($model->objects ($prop, IRI("cims:multiplicity")));
+  if ($multiplicity) {
     $multiplicity = ABBR($multiplicity);
     my $mult = $MULTIPLICITY{$multiplicity} or my_die "Unknown cims:multiplicity $multiplicity\n";
+    card_merge(\%card, $mult->{min}, $mult->{max});
+  };
+  my $isFunctional = $model->holds ($prop, IRI("rdf:type"), IRI("owl:FunctionalProperty"));
+  card_merge(\%card, undef, 1) if $isFunctional;
+  card_check(\%card, "prop $name");
+  if ($multiplicity) {
     # https://perldoc.perl.org/perlfaq4#How-do-I-merge-two-hashes?
     # @{...}{...} is a hash slice: all these keys ... get all those values
-    @{$soml{properties}{$name}}{keys %$mult} = values %$mult;
-    ##use Data::Dumper; my_die Dumper($soml{properties}{$name});
-  } elsif (my $isFunctional = $model->holds ($prop, IRI("rdf:type"), IRI("owl:FunctionalProperty"))) {
+    @{$soml{properties}{$name}}{keys %card} = values %card;
+  } elsif ($isFunctional) {
     # $soml{properties}{$name}{max} = 1 # this is default
   } else {
     $soml{properties}{$name}{max} = "inf"
+  }
+}
+
+# Restriction props that set cardinality: [sets min, sets max, is qualified]
+our %CARDINALITY_PROPS =
+  ("owl:cardinality"             => [1,1,0],
+   "owl:minCardinality"          => [1,0,0],
+   "owl:maxCardinality"          => [0,1,0],
+   "owl:qualifiedCardinality"    => [1,1,1],
+   "owl:minQualifiedCardinality" => [1,0,1],
+   "owl:maxQualifiedCardinality" => [0,1,1],
+  );
+# A qualified restriction on one of these counts all values of the prop
+our @ANY_VALUE = qw(owl:Thing rdfs:Resource rdfs:Literal);
+
+sub restrictions($); # quash "called too early to check prototype" because of recursive call
+sub restrictions($) {
+  # Return the owl:Restriction nodes in a class expression, looking inside owl:intersectionOf
+  my $node = shift;
+  return $node if $model->objects($node, IRI("owl:onProperty"))->next;
+  my $list = $model->objects($node, IRI("owl:intersectionOf"))->next or return;
+  map restrictions($_), $model->get_list(undef,$list)->elements
+}
+
+sub qualified_counts_all($$) {
+  # Does qualified restriction $restr count all values of $prop?
+  # Yes if it's on owl:Thing (or similar), or on the only range of the prop.
+  my ($restr,$prop) = @_;
+  my $on = $model->objects($restr, [IRI("owl:onClass"), IRI("owl:onDataRange")])->next or return 1;
+  $on->isa("Attean::IRI") or return 0;
+  my $on_str = $on->as_string;
+  return 1 if grep $on_str eq IRI($_)->as_string, @ANY_VALUE;
+  my @ranges = uniq map $_->as_string,
+    $model->objects($prop, [IRI("rdfs:range"), IRI("schema:rangeIncludes")])->elements;
+  @ranges == 1 && $ranges[0] eq $on_str
+}
+
+sub restriction_card($) {
+  # Return the cardinality set by restriction $restr: {min, max}
+  my $restr = shift;
+  my $prop = $model->objects($restr, IRI("owl:onProperty"))->next;
+  my %card;
+  card_merge(\%card, 1, undef)
+    if $model->objects($restr, IRI("owl:someValuesFrom"))->next;
+  for my $cp (sort keys %CARDINALITY_PROPS) {
+    my $n = one_value ($model->objects($restr, IRI($cp)));
+    defined $n or next;
+    $n =~ /^\d+$/ or my_die("$cp of a restriction on ".abbr($prop)." is not an integer: $n\n");
+    my ($sets_min, $sets_max, $qualified) = @{$CARDINALITY_PROPS{$cp}};
+    # a qualified max limits only the values from onClass, so it limits all values only if they all come from onClass
+    $sets_max = 0 if $qualified && !qualified_counts_all($restr,$prop);
+    card_merge(\%card, $sets_min ? $n+0 : undef, $sets_max ? $n+0 : undef);
+  };
+  \%card
+}
+
+sub class_cardinalities(@) {
+  # Emit per-class prop cardinalities from restrictions in rdfs:subClassOf and owl:equivalentClass
+  for my $class (sort map {ref($_) ? $_->as_string : $_} @_) {
+    my $iri_name = iri_name($class,0);
+    my $cls = $iri_name->{gql};
+    next if $DATATYPES{$iri_name->{rdf}};
+    my %cards; # prop name -> cardinality from restrictions
+    my @restrictions =
+      map restrictions($_), grep $_->isa("Attean::Blank"),
+      $model->objects(iri($class), [IRI("rdfs:subClassOf"), IRI("owl:equivalentClass")])->elements;
+    for my $restr (@restrictions) {
+      my $prop = $model->objects($restr, IRI("owl:onProperty"))->next;
+      $prop->isa("Attean::IRI") or next; # skip owl:inverseOf property expressions
+      my $name = iri_name($prop,1)->{gql};
+      exists $soml{properties}{$name} or do {
+        my_warn("Restriction on class $cls uses undeclared prop $name, ignoring it");
+        next
+      };
+      my $card = restriction_card($restr);
+      card_merge($cards{$name} //= {}, $card->{min}, $card->{max});
+    };
+    for my $name (sort keys %cards) {
+      my $card = $cards{$name};
+      my $prop = $soml{properties}{$name};
+      my %global = (min => $prop->{min} // 0, max => $prop->{max} // 1); # SOML defaults
+      my $local = $soml{objects}{$cls}{props}{$name} //= {}; # the class has this prop
+      my %eff = %global;
+      card_merge(\%eff, $local->{min}, $local->{max}); # eg from the "name" characteristic
+      card_merge(\%eff, $card->{min}, $card->{max});
+      card_check(\%eff, "prop $name in class $cls");
+      # emit only what differs from the global prop
+      $local->{min} = $eff{min} if $eff{min} != $global{min};
+      $local->{max} = $eff{max} if $eff{max} ne $global{max};
+    }
   }
 }
 
@@ -955,6 +1082,7 @@ my @no_classes = map $_->as_string,
    $model->subjects(IRI("rdf:type"), IRI("schema:DataType"))->elements,
    @CIM_DATATYPES);
 @classes = array_minus (@classes, @no_classes);
+my @class_iris = @classes; # copy, because the loops below modify @classes in place
 for my $class (@classes) {
   $class = iri($class);
   my $iri_name = iri_name($class,0);
@@ -1060,6 +1188,8 @@ for my $prop (map iri($_), @props) {
   };
 
 };
+
+class_cardinalities(@class_iris);
 
 # print YAML
 use YAML; $YAML::UseHeader=0; print YAML::Dump(\%soml);

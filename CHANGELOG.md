@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-17 owl2soml: cardinality from OWL restrictions
+
+- Fix https://github.com/VladimirAlexiev/soml/issues/1
+- Set class-level prop `min, max` from OWL restrictions in `rdfs:subClassOf` or `owl:equivalentClass` (also inside `owl:intersectionOf`):
+  `owl:cardinality` sets `min` and `max`, `owl:minCardinality` sets `min`, `owl:maxCardinality` sets `max`, `owl:someValuesFrom` sets `min: 1`
+- The qualified variants always set `min`, but set `max` only if `owl:onClass` counts all values of the prop (it's `owl:Thing`, `rdfs:Resource`, `rdfs:Literal`, or the only `rdfs:range` of the prop)
+- When several factors set cardinality (`owl:FunctionalProperty`, `cims:multiplicity`, restrictions, the "name" characteristic), take the largest `min` and the smallest `max`. If `min>max`, stop with an error. Before, `owl:FunctionalProperty` was ignored if the prop had `cims:multiplicity`
+- Emit class-level `min, max` only if they differ from the global prop
+- A restriction adds the prop to the class. A restriction on a prop that is not declared gives a warning (eg FIBO restrictions on LCC props, when the LCC ontologies are not loaded)
+- Errors exit with code 1 (before 0), so `make` stops
+- See [owl2soml/README: Cardinality](owl2soml/README.md#cardinality)
+- In the examples, only these outputs change: `fibo-FND` (343 `min` and 64 `max` in classes, 48 warnings about LCC props) and `gvp` (`skosxl:literalForm` is `min: 1, max: 1` in `skosxl:Label`)
+
 ## 2026-12-17 owl2soml: `AtteanX::Store::Memory2`
 
 - Fix https://github.com/VladimirAlexiev/soml/issues/10 (see also [attean#154](https://github.com/kasei/attean/issues/154))

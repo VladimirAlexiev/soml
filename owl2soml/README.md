@@ -17,6 +17,7 @@ Generate SOML schema from RDFS/OWL/Schema ontologies
             - [Superclass Interfaces](#superclass-interfaces)
             - [Name Characteristic](#name-characteristic)
         - [Properties](#properties)
+            - [Cardinality](#cardinality)
             - [Domain and Range](#domain-and-range)
             - [Real Inverses](#real-inverses)
             - [TODO Virtual Inverses](#todo-virtual-inverses)
@@ -318,6 +319,76 @@ Properties are processed as follows:
     so most properties end up with the cardinality `max: inf`, 
     which is significantly more expensive to query.
   - `owl:SymmetricProperty` is mapped to `symmetric: true`
+- Sets prop cardinality (`min, max`), see [Cardinality](#cardinality)
+
+#### Cardinality
+
+(Added 17-Dec-2026, see [issue #1](https://github.com/VladimirAlexiev/soml/issues/1))
+
+The tool sets cardinality (`min, max`) at two levels.
+
+**Prop level** (in global `properties`):
+- `owl:FunctionalProperty` sets `max: 1`. This is the SOML default, so it isn't emitted
+- `cims:multiplicity` sets `min` and `max`, see [CIM-additions.md](CIM-additions.md)
+- Otherwise the prop gets `max: inf`
+
+**Class level** (in `objects: <class>: props:`) from OWL restrictions on the class:
+- The restrictions can be in `rdfs:subClassOf` or `owl:equivalentClass`,
+  directly or inside `owl:intersectionOf` (as is common in FIBO and LifeSci ontologies)
+- `owl:cardinality n` sets `min: n` and `max: n`
+- `owl:minCardinality n` sets `min: n`
+- `owl:maxCardinality n` sets `max: n`
+- `owl:someValuesFrom` sets `min: 1`.
+  It's logically the same as `min 1`, and FIBO uses it widely because it's cheaper for reasoners
+  (see [FIBO Ontology Guidelines T15](https://github.com/edmcouncil/fibo/blob/master/ONTOLOGY_GUIDE.md#t15--use-of-min-1-cardinality-restrictions))
+- The qualified variants `owl:qualifiedCardinality, owl:minQualifiedCardinality, owl:maxQualifiedCardinality`
+  count only the values from `owl:onClass` (or `owl:onDataRange`):
+  - So they always set `min` (if there are at least `n` values of that class, there are at least `n` values overall)
+  - But they set `max` only if `onClass` counts all values of the prop:
+    it's `owl:Thing, rdfs:Resource, rdfs:Literal` or the only `rdfs:range` of the prop.
+    Eg "at most 1 Date" says nothing about how many values of other classes the prop has
+- `owl:hasValue` and `owl:allValuesFrom` don't set cardinality
+- A restriction adds the prop to the class (even if it doesn't set cardinality),
+  but only if the prop is declared in the ontology(ies). Otherwise you get a warning, eg
+  `Restriction on class fibo-fnd-acc-cur:Currency uses undeclared prop lcc-cr:isUsedBy, ignoring it`.
+- Restrictions on inverse props (`owl:onProperty [owl:inverseOf :p]`) are skipped
+
+When several factors set `min` or `max` for the same prop in the same class
+(the prop cardinality, several restrictions, the [Name Characteristic](#name-characteristic)):
+- If `min` is set by several factors, take the maximum (the most specific)
+- If `max` is set by several factors, take the minimum (the most specific)
+- If at the end `min>max`, the tool stops with an error, eg
+  `Cardinality of prop f in class A has min 2 > max 1`.
+- The class-level `min, max` are emitted only if they differ from the prop-level ones,
+  since SOML merges the class prop with the global prop.
+
+Example:
+
+```ttl
+ex:Document a owl:Class; rdfs:subClassOf
+  [a owl:Restriction; owl:onProperty ex:hasIssueDate;  owl:onClass ex:Date; owl:qualifiedCardinality 1],
+  [a owl:Restriction; owl:onProperty ex:verifies;      owl:onClass ex:Address; owl:maxQualifiedCardinality 1],
+  [a owl:Restriction; owl:onProperty ex:hasSignatory;  owl:someValuesFrom ex:Person].
+ex:hasIssueDate  a owl:ObjectProperty, owl:FunctionalProperty; rdfs:range ex:Date.
+ex:verifies      a owl:ObjectProperty; rdfs:range ex:Thing.
+ex:hasSignatory  a owl:ObjectProperty; rdfs:range ex:Person.
+```
+
+Results in:
+
+```yaml
+objects:
+  Document:
+    props:
+      hasIssueDate: {min: 1}  # max: 1 comes from the prop
+      verifies:     {}        # max 1 counts only ex:Address values, but the range is ex:Thing
+      hasSignatory: {min: 1}  # max: inf comes from the prop
+properties:
+  hasIssueDate: {range: Date}
+  verifies:     {range: Thing, max: inf}
+  hasSignatory: {range: Person, max: inf}
+```
+
 
 #### Domain and Range
 
@@ -628,7 +699,8 @@ Also map `:X owl:equivalentClass [owl:intersectionOf (:Y...)]` to `X inherits: Y
 
 ### Handle OWL Cardinalities
 
-- Handle OWL cardinality and qualified cardinality restrictions and map to `min:, max:`
+- Handle OWL cardinality and qualified cardinality restrictions and map to `min:, max:`.
+  The Perl version now does this, see [Cardinality](#cardinality)
 - `owl:someValuesFrom` is logically equivalent to `min: 1`. It is widely used in FIBO because it's less computationally expensive for reasoners
   (see [FIBO Ontology Guidelines T15. Use of "min 1" cardinality restrictions](https://github.com/edmcouncil/fibo/blob/master/ONTOLOGY_GUIDE.md#t15--use-of-min-1-cardinality-restrictions))
 - The tool handles `owl:FunctionalProperty`
@@ -759,7 +831,8 @@ TODO
 
 - A major shortcoming of most ontologies is that fery few props are declared `owl:FunctionalProperty`, so most of them get cardinality `max: inf` in SOML.
   Such multi-valued props are considerably more expensive to query, and if used in a filter have an implicit `EXISTS` semantics.
-- The tool does not yet [Handle OWL Cardinalities](#handle-owl-cardinalities) fully
+- The tool handles OWL cardinality restrictions (see [Cardinality](#cardinality)),
+  but they set cardinality only in specific classes, and most ontologies don't use them either
   
 ### Unbound Props
 
