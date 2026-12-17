@@ -7,7 +7,7 @@ use warnings;
 use open ':std', ':encoding(utf8)';
 no warnings 'redefine'; # try to quash https://github.com/kasei/attean/issues/153 "Subroutine spacepad redefined" but it's still here :-(
 use strict;
-use Carp::Always; # use Carp "verbose"
+use Carp::Always; # or: use Carp "verbose"
 use Attean;
 use URI::NamespaceMap;
 use List::MoreUtils qw(uniq);
@@ -15,7 +15,8 @@ use Array::Utils qw(array_minus);
 #use autodie; # https://perldoc.perl.org/5.30.0/autodie.html
 use Getopt::Long; # https://metacpan.org/pod/Getopt::Long
 
-our $store = Attean->get_store('Memory')->new();
+our $store_name = $ENV{OWL2SOML_STORE} // 'Memory2';
+our $store = $store_name eq 'DBI' ? Attean->get_store('DBI')->temporary_store() : Attean->get_store($store_name)->new();
 our $model = Attean::MutableQuadModel->new(store => $store);
 our $graph = Attean::IRI->new('http://example.org/');
 our $ontology_iri;                     # as Attean::IRI
@@ -569,7 +570,7 @@ Parses:
 - lang specs for handling langString
 - prop relations (owl:inverseOf, schema:inverseOf, cims:inverseRoleName; but NOT rdfs:subPropertyOf);
 - prop domains (rdfs:domain, schema:domainIncludes, owl:unionOf). Multiple domains are allowed.
-- prop ranges (rdfs:range, schema:rangeIncludes, cims:dataType, owl:unionOf). Object or datatype ranges are allowed.
+- prop ranges (rdfs:range, schema:rangeIncludes, owl:unionOf). Object or datatype ranges are allowed.
 - labels ($label_props),
 - descriptions ($descr_props).
 - if a range class (eg rdf:List) is not defined in the ontology, it's defined in SOML without any props
@@ -778,7 +779,7 @@ sub iri_name($$) {
   my $isProp = shift;
   $iri = ref($iri) ? $iri->as_string : $iri;
   return $iri_name{$iri} if $iri_name{$iri}; # memoization
-  my $rdf = abbr($iri) or my_die("No suitable prefix for IRI $iri");
+  my $rdf = abbr($iri) or die "No suitable prefix for IRI $iri";
   my $gql = $rdf;
   my ($pfx,$pname) = $gql =~ m{^(.*?):(.*)$};
   $pname or my_die("Can't parse $gql into $pfx:$pname ?!");
@@ -860,7 +861,7 @@ sub map_range ($$) {
 sub map_ranges ($$) {
   my ($prop,$name) = @_;
   my @ranges = expand_union ($model->objects ($prop,
-    [map IRI($_), qw(rdfs:range schema:rangeIncludes cims:dataType)]));
+    [map IRI($_), qw(rdfs:range schema:rangeIncludes)]));
   sort {$a->{gql} cmp $b->{gql}}
     grep $_, map map_range($name,$_), @ranges
 }
@@ -1033,6 +1034,7 @@ for my $prop (map iri($_), @props) {
   # domains
   my @domains = expand_union ($model->objects ($prop, [IRI("rdfs:domain"), IRI("schema:domainIncludes")]));
   for my $domain (@domains) {
+    next if $domain->isa('Attean::Blank'); # skip blank-node domains
     my $class = iri_name($domain,0) or next;
     my $rdf = $class->{rdf};
     $DATATYPES{$rdf} # schema:URL was domain of category, https://github.com/schemaorg/schemaorg/issues/2536: fixed 14 Apr 2020
