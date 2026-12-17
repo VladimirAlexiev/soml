@@ -16,7 +16,7 @@
 @prefix voaf: <http://purl.org/vocommons/voaf#> .
 @prefix wgs84pos: <http://www.w3.org/2003/01/geo/wgs84_pos#> .
 
-dbo: a voaf:Vocabulary, owl:Ontology ;
+dbo: a owl:Ontology, voaf:Vocabulary ;
   rdfs:comment """
               This ontology is generated from the manually created specifications in the DBpedia Mappings
               Wiki. Each release of this ontology corresponds to a new release of the DBpedia data set which

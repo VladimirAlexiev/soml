@@ -5982,4 +5982,4 @@ properties:
     range: stringOrLangString
     rdfProp: lcc-lr:hasTag
 specialPrefixes:
-  ontology_iri: https://spec.edmcouncil.org/fibo/ontology/FND/DatesAndTimes/BusinessDates/
+  ontology_iri: https://spec.edmcouncil.org/fibo/ontology/FND/Accounting/AccountingEquity/

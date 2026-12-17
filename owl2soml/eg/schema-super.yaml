@@ -5313,6 +5313,10 @@ objects:
       unitCode: {}
       unitText: {}
     type: schema:TypeAndQuantityNode
+  URL:
+    props:
+      category: {}
+    type: schema:URL
   UnRegisterAction:
     descr: |
       The act of un-registering from a service.<br/><br/>

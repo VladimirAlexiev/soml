@@ -73,6 +73,10 @@ See https://github.com/VladimirAlexiev/soml for motivation, description and link
 
 `owl2soml` is a command-line tool to generate SOML from RDFS/OWL/Schema ontologies.
 It is still evolving.
+- Since Dec 2026 it is 5x to 40x faster
+  ([#10](https://github.com/VladimirAlexiev/soml/issues/10): uses the Attean store `Memory2`).
+  E.g. `schema.ttl` takes 10s (was 3m39s), `fibo-FND.ttl` 8s (was 5m27s), DBpedia `dbo.ttl` 28s.
+  See [eg/README: Performance](eg/README.md#performance).
 - We have tested it on various ontologies (see [owl2soml/eg](https://github.com/VladimirAlexiev/soml/tree/master/owl2soml/eg)) and continue testing on more and refining it.
 - If you test it on more ontologies, please describe your experience in an issue or pull request
 - If you find problems or want to suggest a new feature, post an issue
@@ -814,7 +818,7 @@ Some problems in the dependencies:
   `schema.ttl` is 508k ttl, 9k triples, results in 428k yaml, 
   and took 4 minutes to process: posted [attean#154](https://github.com/kasei/attean/issues/154).
   Since Dec 2026 the tool uses the faster `Memory2` store and takes about 10 seconds
-  (see [#10](https://github.com/VladimirAlexiev/soml/issues/10)).
+  (see [#10](https://github.com/VladimirAlexiev/soml/issues/10) and [eg/README: Performance](eg/README.md#performance)).
   You can pick another Attean store with env var `OWL2SOML_STORE`, e.g. `Memory` (old, slow) or `DBI` (temporary SQLite store, needs `AtteanX::Store::DBI`).
 - `schema.rdf` causes error `Read more bytes than requested` in `XML::LibXML`
   (other RDF ontologies don't cause this error): 
@@ -854,7 +858,7 @@ cpanm --force MooX::Log::Any
 
 17-Dec-2026:
 - make owl2soml faster ([#10](https://github.com/VladimirAlexiev/soml/issues/10)): use Attean store `Memory2` instead of `Memory`.
-  Same output, about 5x faster: `schema.ttl` 52s -> 10s, `gvp.ttl` 10.6s -> 4.6s.
+  Same output, 5x to 40x faster, see [eg/README: Performance](eg/README.md#performance).
 - env var `OWL2SOML_STORE` selects another Attean store (`Memory`, `Memory2`, `DBI`)
 
 18-Feb-2025:

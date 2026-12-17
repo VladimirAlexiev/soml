@@ -7,15 +7,15 @@ SOML_SIMPLIFY   = ../../bin/soml-simplify.pl
 all : clean $(YAML) dbo-simplified.yaml SWAPI-lang1.yaml SWAPI-lang2.yaml
 
 clean :
-	find . -size 0 -delete
+	/usr/bin/find . -size 0 -delete
 
 %.yaml : %.ttl
 	time perl $(OWL2SOML) $^ $(EXTRA) > $@ 2> $*.log
 	time perl $(OWL2SOML) $^ -super 1 $(EXTRA) > $*-super.yaml 2> $*-super.log
 
 dbo.ttl: dbo-simplify.ru dbo-databus-202407.ttl
-	update.bat --update=dbo-simplify.ru --data=dbo-databus-202407.ttl --dump > temp.ttl
-	owl.bat write temp.ttl dbo.ttl
+	update --update=dbo-simplify.ru --data=dbo-databus-202407.ttl --dump > temp.ttl
+	cool write temp.ttl dbo.ttl
 	rm temp.ttl
 
 dbo-simplified.yaml: dbo.yaml

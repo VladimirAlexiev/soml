@@ -5,6 +5,7 @@
 
 - [Converting Ontologies to SOML](#converting-ontologies-to-soml)
 - [Intro](#intro)
+    - [Performance](#performance)
 - [Ontologies](#ontologies)
     - [SKOS](#skos)
     - [DCTerms](#dcterms)
@@ -22,6 +23,27 @@
 See `owl2soml/README` for tool usage instructions and notes about specific ontologies.
 
 This `owl2soml/eg/README` gives information about performance, formats and bugs encountered.
+
+## Performance
+
+In Dec 2026 we switched to the faster Attean store `Memory2`
+([#10](https://github.com/VladimirAlexiev/soml/issues/10)),
+which made the tool between 5x and 40x faster (the output is the same):
+
+| Ontology                  | Before (2020) | Now (Dec 2026) |
+|---------------------------|--------------:|---------------:|
+| `skos.ttl`                |          8.8s |           1.8s |
+| `dct_owldl.ttl`           |               |           1.8s |
+| `gvp.ttl` (+ skos)        |       1m10.1s |           5.6s |
+| `fibo-FND.ttl`            |       5m27.4s |           8.3s |
+| `schema.ttl`              |       3m39.3s |           9.8s |
+| `schema-all-layers.ttl`   |               |          18.7s |
+| `dbo.ttl`                 |               |          28.1s |
+
+The "Before" timings were measured on an older machine.
+On the same machine, the old store `Memory` takes 52s for `schema.ttl` and 10.6s for `gvp.ttl`,
+so the store change alone gives 2x-5x.
+The `-super 1` variants take about the same time.
 - A `Makefile` causes all conversions to be rerun if the script or the input file(s) are changed.
 - `.log` files are created for each conversion.
 
@@ -33,11 +55,9 @@ We had to write `skos-fix.ttl` to attach various props to `Concept`.
 Timing and warnings:
 
 ```
-time perl ../owl2soml.pl skos.rdf skos-fix.ttl > skos.yaml
-Multiple ranges found for prop member, using only the first one: Concept
-real    0m8.796s
-user    0m0.015s
-sys     0m0.046s
+time perl ../../bin/owl2soml.pl skos.ttl -name skos:prefLabel skos-fix.ttl > skos.yaml 2> skos.log
+Found multiple ranges for prop member, using only the first one: Collection, Concept
+real    0m1.8s
 ```
 
 ## DCTerms
@@ -47,7 +67,8 @@ We tried an OWL DL rendition of DCT.
 - Many props are not attached (defined on `rdfs:Resource`)
 
 ```sh
-perl ../owl2soml.pl -voc dcterms dct_owldl.ttl > dct_owldl.yaml
+time perl ../../bin/owl2soml.pl dct_owldl.ttl -voc dcterms > dct_owldl.yaml 2> dct_owldl.log
+real    0m1.768s
 ```
 
 ## DBPedia Ontology
@@ -58,6 +79,9 @@ and [dbo-simplified.yaml](dbo-simplified.yaml) (a pared-down version used for LL
 
 ```sh
 time perl ../../bin/owl2soml.pl dbo.ttl -voc dbo > dbo.yaml 2> dbo.log
+real    0m28.090s
+time perl ../../bin/owl2soml.pl dbo.ttl -super 1 -voc dbo > dbo-super.yaml 2> dbo-super.log
+real    0m29.531s
 perl ../../bin/soml-simplify.pl dbo.yaml > dbo-simplified.yaml
 wc dbo.ttl dbo*.yaml | grep -v total | sort -rn
   34270  124861 1314303 dbo.ttl
@@ -268,14 +292,15 @@ Download:
 - We have to specify the `-voc` prefix because schema.org doesn't define an `owl:Ontology`.
 
 ```sh
-time perl ../owl2soml.pl schema.ttl -voc schema > schema.yaml 2> schema.log
-real    3m39.310s
-user    0m0.000s
-sys     0m0.078s
+time perl ../../bin/owl2soml.pl schema.ttl -voc schema > schema.yaml 2> schema.log
+real    0m9.8s
+
+time perl ../../bin/owl2soml.pl schema-all-layers.ttl -voc schema > schema-all-layers.yaml 2> schema-all-layers.log
+real    0m18.727s
 ```
 
 - `schema.ttl`: worked ok, see [schema.yaml](schema.yaml)
-  - This is the largest ontology I've tested (508k ttl, 730k rdf, 808k jsonld; results in 428k yaml) and it takes substantial time to process: posted [attean#154](https://github.com/kasei/attean/issues/154)
+  - This is the largest ontology I've tested (508k ttl, 730k rdf, 808k jsonld; results in 428k yaml) and it used to take substantial time to process (3m39s): posted [attean#154](https://github.com/kasei/attean/issues/154). Now it takes 10s, see [Performance](#performance)
   - SOML does not yet support multiple inheritance (issue PLATFORM-360), so we get a bunch of warnings like: `Multiple superclasses found for schema:PaymentCard, using only the first one: FinancialProduct`. 
   - Schema.org uses multiple domains and ranges pervasively. SOML supports the former but not the latter (issue PLATFORM-1493 to support multiple ranges), so we get a bunch of warnings like `Multiple ranges found for prop interestRate, using only the first one: QuantitativeValue`
 - Should perhaps strip HTML tags from descriptions, eg `<br/><br/>\n\n  <ul>\n   <li><a class="localLink" href="http://schema.org/RejectAction">RejectAction</a>: The antonym of AcceptAction.</li>`
@@ -301,11 +326,8 @@ Read more bytes than requested. Do you use an encoding-related PerlIO layer? at 
 
 ```sh
 make  gvp.yaml
-time perl ../owl2soml.pl gvp.ttl skos.ttl skos-fix.ttl skos-xl.ttl > gvp.yaml 2> gvp.log
-
-real    1m10.143s
-user    0m0.015s
-sys     0m0.031s
+time perl ../../bin/owl2soml.pl gvp.ttl skos.ttl skos-fix.ttl skos-xl.ttl > gvp.yaml 2> gvp.log
+real    0m5.621s
 ```
 
 - A few warnings like `Multiple superclasses found for Facet, using only the first one: Subject`
@@ -363,11 +385,11 @@ find latest/FND/* -type f ! -name "Metadata*" ! -name "All*" | xargs cat > fibo-
 
 ```sh
 make fibo-FND.yaml
-time perl ../owl2soml.pl -id fibo-FND -label "FIBO Foundation" fibo-FND.ttl > fibo-FND.yaml 2> fibo-FND.log
+time perl ../../bin/owl2soml.pl fibo-FND.ttl -voc NONE -id fibo-FND -label "FIBO Foundation" > fibo-FND.yaml 2> fibo-FND.log
+real    0m8.284s
 
-real    5m27.442s
-user    0m0.015s
-sys     0m0.046s
+time perl ../../bin/owl2soml.pl fibo-FND.ttl -super 1 -voc NONE -id fibo-FND -label "FIBO Foundation" > fibo-FND-super.yaml 2> fibo-FND-super.log
+real    0m9.803s
 ```
 
 ## Cocktails
